@@ -15,6 +15,7 @@
 
 #include <OpenMS/CHEMISTRY/AASequence.h>
 #include <OpenMS/CONCEPT/Constants.h>
+#include <OpenMS/CONCEPT/LogStream.h>
 #include <OpenMS/DATASTRUCTURES/StringUtils.h>
 #include <OpenMS/FORMAT/ConsensusMapArrowExport.h>
 #include <OpenMS/FORMAT/ProteinGroupArrowExport.h>
@@ -30,6 +31,7 @@
 #include <OpenMS/SYSTEM/SystemSettings.h>
 
 #include <fstream>
+#include <sstream>
 
 using namespace OpenMS;
 using namespace std;
@@ -533,6 +535,27 @@ START_SECTION(([EXTRA] Transaction removes a partially written collection unless
   TEST_TRUE(File::exists(dir))
 
   File::removeDirRecursively(dir);
+}
+END_SECTION
+
+START_SECTION(([EXTRA] requireExportable - refuses a derived design assigning one (run, label) to two samples))
+{
+  const std::vector<std::string> paths = {"/d/F1.mzML"};
+  ConsensusMap cmap = makeMap(paths);
+  ConsensusMap::ColumnHeader second = cmap.getColumnHeaders().at(0);
+  second.setMetaValue("sample_name", "S2");
+  cmap.getColumnHeaders()[1] = second;
+  addFeature(cmap, 0, {makePSM(0)});
+
+  const ExperimentalDesign design = ExperimentalDesign::fromConsensusMap(cmap);
+  TEST_EQUAL(design.getNumberOfSamples(), 2)
+
+  std::ostringstream captured;
+  OPENMS_LOG_ERROR.insert(captured);
+  TEST_FALSE(QPXCollectionExport::requireExportable(cmap, design))
+  OPENMS_LOG_ERROR.remove(captured);
+  TEST_TRUE(captured.str().find("assigns several samples to one (run file, label) combination") != std::string::npos)
+  TEST_TRUE(ProteinGroupArrowExport::exportToArrow(cmap, design) == nullptr)
 }
 END_SECTION
 

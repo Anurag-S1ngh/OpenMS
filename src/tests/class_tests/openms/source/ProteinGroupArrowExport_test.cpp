@@ -18,6 +18,7 @@
 
 #include <OpenMS/CHEMISTRY/AASequence.h>
 #include <OpenMS/CONCEPT/Constants.h>
+#include <OpenMS/CONCEPT/LogStream.h>
 #include <OpenMS/DATASTRUCTURES/ListUtils.h>
 #include <OpenMS/DATASTRUCTURES/StringUtils.h>
 #include <OpenMS/METADATA/ExperimentalDesign.h>
@@ -32,6 +33,7 @@
 #include <OpenMS/SYSTEM/File.h>
 
 #include <limits>
+#include <sstream>
 
 #include <arrow/api.h>
 #include <arrow/io/file.h>
@@ -1529,6 +1531,45 @@ START_SECTION(([EXTRA] a group carrying only the legacy sample abundances is ref
   ConsensusMap id_only_map = cmap;
   id_only_map.setProteinIdentifications({id_only});
   TEST_NOT_EQUAL(ProteinGroupArrowExport::exportToArrow(id_only_map, design), nullptr)
+}
+END_SECTION
+
+START_SECTION(([EXTRA] ConsensusMap overload - a derived design assigning one (run, channel) to two samples is refused))
+{
+  ConsensusMap cmap;
+  cmap.setExperimentType("label-free");
+  ConsensusMap::ColumnHeader first;
+  first.filename = "/data/run.mzML";
+  first.label = "label-free";
+  first.setMetaValue("fraction", 1);
+  first.setMetaValue("fraction_group", 1);
+  first.setMetaValue("sample_name", "S1");
+  cmap.getColumnHeaders()[0] = first;
+  ConsensusMap::ColumnHeader second = first;
+  second.setMetaValue("sample_name", "S2");
+  cmap.getColumnHeaders()[1] = second;
+
+  ProteinIdentification prot;
+  prot.setIdentifier("merged");
+  prot.setScoreType("q-value");
+  prot.setHigherScoreBetter(false);
+  prot.setPrimaryMSRunPath(StringList{"/data/run.mzML"});
+  ProteinHit ph; ph.setAccession("PROT_A");
+  prot.setHits({ph});
+  ProteinIdentification::ProteinGroup grp;
+  grp.accessions = {"PROT_A"};
+  grp.probability = 0.01;
+  prot.insertIndistinguishableProteins(grp);
+  cmap.setProteinIdentifications({prot});
+
+  const ExperimentalDesign design = ExperimentalDesign::fromConsensusMap(cmap);
+  TEST_EQUAL(design.getNumberOfSamples(), 2)
+
+  std::ostringstream captured;
+  OPENMS_LOG_ERROR.insert(captured);
+  TEST_TRUE(ProteinGroupArrowExport::exportToArrow(cmap, design) == nullptr)
+  OPENMS_LOG_ERROR.remove(captured);
+  TEST_TRUE(captured.str().find("assigns several samples to one (run file, label) combination") != std::string::npos)
 }
 END_SECTION
 
